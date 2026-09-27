@@ -620,8 +620,9 @@ panvk_GetPhysicalDeviceQueueFamilyProperties2(
                 ? VK_QUEUE_SPARSE_BINDING_BIT
                 : 0),
          /* On v10+ we can support up to 127 queues but this causes timeout on
-            some CTS tests */
-         .queueCount = arch >= 10 ? 2 : 1,
+            some CTS tests. JM queues are serialized against each other (see
+            panvk_device::jm_submit), HWUI needs two. */
+         .queueCount = 2,
          .timestampValidBits =
             physical_device->kmod.dev->props.gpu_can_query_timestamp ? 64 : 0,
          .minImageTransferGranularity = {1, 1, 1},
