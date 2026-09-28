@@ -44,7 +44,8 @@ panvk_memory_emit_report(struct panvk_device *device,
    const uint32_t heap_index =
       pdev->memory.types[mem->vk.memory_type_index].heapIndex;
    vk_device_memory_report_emit(
-      &device->vk, result, is_alloc, mem->vk.import_handle_type != 0,
+      &device->vk, result, is_alloc,
+      mem->vk.import_handle_type != 0 && !mem->ahb_owned,
       mem->bo->handle, mem->bo->size, VK_OBJECT_TYPE_DEVICE_MEMORY,
       (uintptr_t)(mem), heap_index);
 }
@@ -60,6 +61,16 @@ panvk_AllocateMemory(VkDevice _device,
                                                pAllocator, pMem);
    }
 
+   return panvk_device_memory_alloc(_device, pAllocateInfo, pAllocator, pMem,
+                                    false);
+}
+
+VkResult
+panvk_device_memory_alloc(VkDevice _device,
+                          const VkMemoryAllocateInfo *pAllocateInfo,
+                          const VkAllocationCallbacks *pAllocator,
+                          VkDeviceMemory *pMem, bool ahb_owned)
+{
    VK_FROM_HANDLE(panvk_device, device, _device);
    struct panvk_physical_device *physical_device =
       to_panvk_physical_device(device->vk.physical);
@@ -88,6 +99,8 @@ panvk_AllocateMemory(VkDevice _device,
                                  sizeof(*mem));
    if (mem == NULL)
       return panvk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   mem->ahb_owned = ahb_owned;
 
    const VkImportMemoryFdInfoKHR *fd_info =
       vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);

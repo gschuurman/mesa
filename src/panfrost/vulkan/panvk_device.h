@@ -68,10 +68,6 @@ struct panvk_device {
    } kmod;
 
    struct panvk_priv_bo *tiler_heap;
-<<<<<<< HEAD
-=======
-   struct panvk_priv_bo *indirect_varying_buffer;
-
    /* JM: GPU queues share the tiler heap and other device-wide buffers, so
     * submissions from all queues are serialized through the last_submit
     * syncobj. Created with the first GPU queue, destroyed with the last one.
