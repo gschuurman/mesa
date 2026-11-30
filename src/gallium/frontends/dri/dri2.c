@@ -308,56 +308,8 @@ dri2_allocate_textures(struct dri_context *ctx,
    templ.width0 = drawable->w;
    templ.height0 = drawable->h;
 
-   /* Allocate private MSAA colorbuffers. */
-   if (drawable->stvis.samples > 1) {
-      for (i = 0; i < statts_count; i++) {
-         enum st_attachment_type statt = statts[i];
-
-         if (statt == ST_ATTACHMENT_DEPTH_STENCIL)
-            continue;
-
-         if (drawable->textures[statt]) {
-            templ.format = drawable->textures[statt]->format;
-            templ.bind = drawable->textures[statt]->bind &
-                         (PIPE_BIND_RENDER_TARGET | PIPE_BIND_BLENDABLE |
-                          PIPE_BIND_SAMPLER_VIEW);
-            templ.nr_samples = drawable->stvis.samples;
-            templ.nr_storage_samples = drawable->stvis.samples;
-
-            /* Try to reuse the resource.
-             * (the other resource parameters should be constant)
-             */
-            if (!drawable->msaa_textures[statt] ||
-                drawable->msaa_textures[statt]->width0 != templ.width0 ||
-                drawable->msaa_textures[statt]->height0 != templ.height0) {
-               /* Allocate a new one. */
-               pipe_resource_reference(&drawable->msaa_textures[statt], NULL);
-
-               drawable->msaa_textures[statt] =
-                  screen->base.screen->resource_create(screen->base.screen,
-                                                       &templ);
-               assert(drawable->msaa_textures[statt]);
-
-               /* If there are any MSAA resources, we should initialize them
-                * such that they contain the same data as the single-sample
-                * resources we just got from the X server.
-                *
-                * The reason for this is that the gallium frontend (and
-                * therefore the app) can access the MSAA resources only.
-                * The single-sample resources are not exposed
-                * to the gallium frontend.
-                *
-                */
-               dri_pipe_blit(ctx->st->pipe,
-                             drawable->msaa_textures[statt],
-                             drawable->textures[statt]);
-            }
-         }
-         else {
-            pipe_resource_reference(&drawable->msaa_textures[statt], NULL);
-         }
-      }
-   }
+   dri_drawable_allocate_msaa_textures(ctx, drawable, statts, statts_count,
+                                       &templ);
 
    /* Allocate a private depth-stencil buffer. */
    if (alloc_depthstencil) {
@@ -687,6 +639,7 @@ dri_create_image_from_winsys(struct dri_screen *screen,
                               int width, int height, const struct dri2_format_mapping *map,
                               int num_handles, struct winsys_handle *whandle,
                               unsigned bind,
+                              unsigned *error,
                               void *loaderPrivate)
 {
    struct pipe_screen *pscreen = screen->base.screen;
@@ -830,12 +783,16 @@ dri_create_image_from_winsys(struct dri_screen *screen,
          tex_usage |= PIPE_BIND_SAMPLER_VIEW;
    }
 
-   if (!tex_usage)
+   if (!tex_usage) {
+      *error = __DRI_IMAGE_ERROR_BAD_MATCH;
       return NULL;
+   }
 
    img = CALLOC_STRUCT(dri_image);
-   if (!img)
+   if (!img) {
+      *error = __DRI_IMAGE_ERROR_BAD_ALLOC;
       return NULL;
+   }
 
    unsigned handle_usage = 0;
 
@@ -860,6 +817,7 @@ dri_create_image_from_winsys(struct dri_screen *screen,
       if (!tex) {
          pipe_resource_reference(&img->texture, NULL);
          FREE(img);
+         *error = __DRI_IMAGE_ERROR_BAD_ALLOC;
          return NULL;
       }
 
@@ -870,8 +828,8 @@ dri_create_image_from_winsys(struct dri_screen *screen,
       struct pipe_resource *tex;
 
       templ.next = img->texture;
-      templ.width0 = width >> map->planes[i].width_shift;
-      templ.height0 = height >> map->planes[i].height_shift;
+      templ.width0 = DIV_ROUND_UP(width, 1 << map->planes[i].width_shift);
+      templ.height0 = DIV_ROUND_UP(height, 1 << map->planes[i].height_shift);
       if (use_lowered)
          templ.format = map->planes[i].dri_format;
       else
@@ -884,6 +842,7 @@ dri_create_image_from_winsys(struct dri_screen *screen,
       if (!tex) {
          pipe_resource_reference(&img->texture, NULL);
          FREE(img);
+         *error = __DRI_IMAGE_ERROR_BAD_ALLOC;
          return NULL;
       }
 
@@ -896,6 +855,7 @@ dri_create_image_from_winsys(struct dri_screen *screen,
          pipe_resource_reference(&img->texture, NULL);
          pipe_resource_reference(&tex, NULL);
          FREE(img);
+         *error = __DRI_IMAGE_ERROR_BAD_ACCESS;
          return NULL;
       }
 
@@ -1468,11 +1428,10 @@ dri2_from_dma_bufs(struct dri_screen *screen,
 
    img = dri_create_image_from_winsys(screen, width, height, map,
                                        num_fds, whandles, flags,
+                                       &err,
                                        loaderPrivate);
-   if (img == NULL) {
-      err = __DRI_IMAGE_ERROR_BAD_ALLOC;
+   if (img == NULL)
       goto exit;
-   }
 
    img->dri_fourcc = fourcc;
    img->dri_format = map->dri_format;

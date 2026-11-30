@@ -587,6 +587,9 @@ radv_vcn_av1_film_grain_init_scaling(uint8_t scaling_points[][2], uint8_t num, s
       delta_y = scaling_points[i + 1][1] - scaling_points[i][1];
       delta_x = scaling_points[i + 1][0] - scaling_points[i][0];
 
+      if (delta_x == 0)
+         continue;
+
       delta = delta_y * (int64_t)((65536 + (delta_x >> 1)) / delta_x);
 
       for (x = 0; x < delta_x; x++)
@@ -1688,9 +1691,9 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
       fg->grain_scale_shift = av1->film_grain.grain_scale_shift;
       fg->scaling_shift = av1->film_grain.grain_scaling_minus8 + 8;
       fg->chroma_scaling_from_luma = av1->film_grain.flags.chroma_scaling_from_luma;
-      fg->num_y_points = av1->film_grain.num_y_points;
-      fg->num_cb_points = av1->film_grain.num_cb_points;
-      fg->num_cr_points = av1->film_grain.num_cr_points;
+      fg->num_y_points = MIN2(AV1_MAX_NUM_Y_POINTS, av1->film_grain.num_y_points);
+      fg->num_cb_points = MIN2(AV1_MAX_NUM_CB_POINTS, av1->film_grain.num_cb_points);
+      fg->num_cr_points = MIN2(AV1_MAX_NUM_CR_POINTS, av1->film_grain.num_cr_points);
       fg->cb_mult = av1->film_grain.cb_mult;
       fg->cb_luma_mult = av1->film_grain.cb_luma_mult;
       fg->cb_offset = av1->film_grain.cb_offset;
@@ -1714,7 +1717,7 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
          fg->scaling_points_cr[i][1] = av1->film_grain.point_cr_scaling[i];
       }
 
-      fg->ar_coeff_lag = av1->film_grain.ar_coeff_lag;
+      fg->ar_coeff_lag = MIN2(3, av1->film_grain.ar_coeff_lag);
       fg->ar_coeff_shift = av1->film_grain.ar_coeff_shift_minus6 + 6;
 
       for (uint32_t i = 0; i < AV1_MAX_NUM_POS_LUMA; i++)
@@ -1982,13 +1985,13 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
       index_codec->message_id = RDECODE_MESSAGE_AVC;
       codec_size = build_avc_msg(&cmd_buf, cmd, codec);
       ref_id_list = cmd->codec_param.avc.ref_frame_id_list;
-      ref_id_size = cmd->codec_param.avc.curr_pic_ref_frame_num;
+      ref_id_size = MIN2(cmd->codec_param.avc.max_num_ref_frames, H264_MAX_NUM_REF_PICS);
       break;
    case AC_VIDEO_CODEC_HEVC:
       index_codec->message_id = RDECODE_MESSAGE_HEVC;
       codec_size = build_hevc_msg(&cmd_buf, cmd, codec);
       ref_id_list = cmd->codec_param.hevc.ref_pic_id_list;
-      ref_id_size = cmd->codec_param.hevc.sps_max_dec_pic_buffering_minus1 + 1;
+      ref_id_size = MIN2(cmd->codec_param.hevc.sps_max_dec_pic_buffering_minus1 + 1, H265_MAX_NUM_REF_PICS);
       break;
    case AC_VIDEO_CODEC_VP9:
       index_codec->message_id = RDECODE_MESSAGE_VP9;

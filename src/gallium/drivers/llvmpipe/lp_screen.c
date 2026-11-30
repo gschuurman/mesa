@@ -879,12 +879,10 @@ update_cache_blake3_cpu(blake3_hasher *ctx)
 {
    const struct util_cpu_caps_t *cpu_caps = util_get_cpu_caps();
    /*
-    * Don't need the cpu cache affinity stuff. The rest
-    * is contained in first 5 dwords.
+    * Don't need the cpu cache affinity stuff, which starts at num_L3_caches.
     */
-   STATIC_ASSERT(offsetof(struct util_cpu_caps_t, num_L3_caches)
-                 == 5 * sizeof(uint32_t));
-   _mesa_blake3_update(ctx, cpu_caps, 5 * sizeof(uint32_t));
+   _mesa_blake3_update(ctx, cpu_caps,
+                       offsetof(struct util_cpu_caps_t, num_L3_caches));
 }
 
 
@@ -897,12 +895,17 @@ lp_disk_cache_create(struct llvmpipe_screen *screen)
    char cache_id[BLAKE3_HEX_LEN];
    _mesa_blake3_init(&ctx);
 
-   if (!disk_cache_get_function_identifier(lp_disk_cache_create, &ctx) ||
-       !disk_cache_get_function_identifier(LLVMLinkInMCJIT, &ctx))
+   if (!disk_cache_get_function_identifier(lp_disk_cache_create, &ctx))
       return;
+
+#if !GALLIVM_USE_ORCJIT
+   if (!disk_cache_get_function_identifier(LLVMLinkInMCJIT, &ctx))
+      return;
+#endif
 
    _mesa_blake3_update(&ctx, &gallivm_perf, sizeof(gallivm_perf));
    update_cache_blake3_cpu(&ctx);
+   _mesa_blake3_update(&ctx, &lp_native_vector_width, sizeof(lp_native_vector_width));
    _mesa_blake3_final(&ctx, blake3);
    mesa_bytes_to_hex(cache_id, blake3, BLAKE3_KEY_LEN);
 

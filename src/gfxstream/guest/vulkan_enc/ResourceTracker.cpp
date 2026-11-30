@@ -1802,6 +1802,7 @@ VkResult ResourceTracker::on_vkEnumerateDeviceExtensionProperties(
         "VK_EXT_depth_clip_enable",
         "VK_KHR_create_renderpass2",
         "VK_KHR_vertex_attribute_divisor",
+        "VK_EXT_vertex_attribute_divisor",
         "VK_EXT_host_query_reset",
         "VK_EXT_blend_operation_advanced",
         "VK_EXT_frame_boundary",
@@ -6434,7 +6435,7 @@ VkResult ResourceTracker::on_vkQueueSubmitTemplate(void* context, VkResult input
 #endif
                     }
 #endif
-#if defined(VK_USE_PLATFORM_ANDROID_KHR) || DETECT_OS_LINUX
+#if GFXSTREAM_ENABLE_GUEST_GOLDFISH
                     if (semInfo.syncFd.value_or(-1) >= 0) {
                         post_wait_sync_fds.push_back(semInfo.syncFd.value());
                         signalSemsToRemove.push_back(semaphore);
@@ -6500,7 +6501,7 @@ VkResult ResourceTracker::on_vkQueueSubmitTemplate(void* context, VkResult input
     if (input_result != VK_SUCCESS) return input_result;
 
     int externalFenceFdToSignal = -1;
-#if defined(VK_USE_PLATFORM_ANDROID_KHR) || DETECT_OS_LINUX
+#if GFXSTREAM_ENABLE_GUEST_GOLDFISH
     {
         std::unique_lock<std::recursive_mutex> lock(mLock);
         if (fence != VK_NULL_HANDLE) {

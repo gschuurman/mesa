@@ -302,18 +302,6 @@ vlVaPostProc(vlVaDriver *drv, vlVaContext *context, struct pipe_video_buffer *sr
    if (!proc)
       return VA_STATUS_ERROR_UNSUPPORTED_ENTRYPOINT;
 
-   if (!drv->pipe->screen->is_video_format_supported(drv->pipe->screen,
-                                                     src->buffer_format,
-                                                     PIPE_VIDEO_PROFILE_UNKNOWN,
-                                                     PIPE_VIDEO_ENTRYPOINT_PROCESSING))
-      return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
-
-   if (!drv->pipe->screen->is_video_format_supported(drv->pipe->screen,
-                                                     dst->buffer_format,
-                                                     PIPE_VIDEO_PROFILE_UNKNOWN,
-                                                     PIPE_VIDEO_ENTRYPOINT_PROCESSING))
-      return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
-
    if (!context || context->needs_begin_frame) {
       proc->begin_frame(proc, dst, &param->base);
       if (context)
@@ -322,8 +310,17 @@ vlVaPostProc(vlVaDriver *drv, vlVaContext *context, struct pipe_video_buffer *sr
 
    proc->process_frame(proc, src, param);
 
-   if (!context && proc->end_frame(proc, dst, &param->base) != 0)
-      return VA_STATUS_ERROR_OPERATION_FAILED;
+   if (!context) {
+      if (proc->end_frame(proc, dst, &param->base) != 0)
+         return VA_STATUS_ERROR_OPERATION_FAILED;
+
+      if (proc->flush &&
+          drv->pipe->screen->get_video_param(drv->pipe->screen,
+                                             proc->profile,
+                                             proc->entrypoint,
+                                             PIPE_VIDEO_CAP_REQUIRES_FLUSH_ON_END_FRAME))
+         proc->flush(proc);
+   }
 
    return VA_STATUS_SUCCESS;
 }

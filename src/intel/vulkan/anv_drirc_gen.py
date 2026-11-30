@@ -77,6 +77,9 @@ def declare_options(android_version):
         B("anv_xe2_r11g11b10_atomic_swap_wa", True,
           "Enable workaround for apps using atomic swaps on R11G11B10 images",
           c_name="r11g11b10_atomic_swap_wa"),
+        B("anv_force_exact_glsl_fma", False,
+          "Disallow contract/reassociation for GLSLstd450Fma.",
+          c_name="force_exact_glsl_fma"),
 
         # Workaround various driver
         B("always_flush_cache", False,
@@ -123,6 +126,12 @@ def declare_options(android_version):
         B("anv_write_lookup_maps_unconditionally", False,
           "Unconditionally write lookup maps for BLAS update operation",
           c_name="write_lookup_maps_unconditionally"),
+        B("anv_disable_xe_engine_cycles", False,
+          "Disable use of DRM_XE_DEVICE_QUERY_ENGINE_CYCLES on Xe",
+          c_name="disable_xe_engine_cycles"),
+        B("anv_enable_push_pointer_promotion", False,
+          "Promote 64bit pointers in push constants to pushed buffers (3DSTATE_CONSTANT*)",
+          c_name="enable_push_pointer_promotion"),
 
         # Workaround command emission
         B("anv_barrier_post_untyped_clear_shader", False,

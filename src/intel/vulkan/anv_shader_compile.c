@@ -117,24 +117,41 @@ is_local_invoc_id_used_with_simd32_assumption(nir_intrinsic_instr *subgroup_inv)
          continue;
 
       nir_alu_instr *alu = nir_instr_as_alu(instr);
-      if (alu->op != nir_op_iand)
-         continue;
 
-      /* nir_print_instr(&alu->instr, stderr); */
-      /* fprintf(stderr, "\n"); */
+      switch (alu->op) {
+      case nir_op_iand:
+         for (uint32_t i = 0; i < 2; i++) {
+            if (&alu->src[i].src == src)
+               continue;
 
-      for (uint32_t i = 0; i < 2; i++) {
-         if (&alu->src[i].src == src)
-            continue;
+            if (!nir_src_is_const(alu->src[i].src))
+               continue;
 
-         if (!nir_src_is_const(alu->src[i].src))
-            continue;
+            if (nir_src_as_uint(alu->src[i].src) != 0xffffffe0)
+               continue;
 
-         if (nir_src_as_uint(alu->src[i].src) != 0xffffffe0)
-            continue;
-
-         if (is_alu_used_for_umod_subgroup_size(alu))
+            if (is_alu_used_for_umod_subgroup_size(alu))
+               return true;
+         }
+         break;
+      /* Detect if we have local invocation id divided by BRW_SUBGROUP_SIZE. */
+      case nir_op_ushr:
+         if (alu->src[0].src.ssa == &subgroup_inv->def &&
+             nir_src_is_const(alu->src[1].src) &&
+             nir_src_as_int(alu->src[1].src) == 5) {
             return true;
+         }
+         break;
+      case nir_op_udiv:
+      case nir_op_idiv:
+         if (alu->src[0].src.ssa == &subgroup_inv->def &&
+             nir_src_is_const(alu->src[1].src) &&
+             nir_src_as_int(alu->src[1].src) == 32) {
+            return true;
+         }
+         break;
+      default:
+         break;
       }
    }
 
@@ -246,6 +263,9 @@ anv_shader_init_uuid(struct anv_physical_device *device)
    const bool lttd = device->instance->drirc.debug.lower_terminate_to_discard;
    _mesa_blake3_update(&ctx, &lttd, sizeof(lttd));
 
+   const bool fegf = device->instance->drirc.debug.force_exact_glsl_fma;
+   _mesa_blake3_update(&ctx, &fegf, sizeof(fegf));
+
    const bool large_wg_wa =
       device->instance->drirc.debug.large_workgroup_non_coherent_image_workaround;
    _mesa_blake3_update(&ctx, &large_wg_wa, sizeof(large_wg_wa));
@@ -267,6 +287,9 @@ anv_shader_init_uuid(struct anv_physical_device *device)
 
    const bool r11g11b10_wa = device->instance->drirc.debug.r11g11b10_atomic_swap_wa;
    _mesa_blake3_update(&ctx, &r11g11b10_wa, sizeof(r11g11b10_wa));
+
+   const bool push_pointer_promote = device->instance->drirc.debug.enable_push_pointer_promotion;
+   _mesa_blake3_update(&ctx, &push_pointer_promote, sizeof(push_pointer_promote));
 
    uint8_t blake3[BLAKE3_KEY_LEN];
    _mesa_blake3_final(&ctx, blake3);
@@ -314,6 +337,7 @@ anv_shader_get_spirv_options(struct vk_physical_device *device,
 
       .workarounds = {
          .lower_terminate_to_discard = pdevice->instance->drirc.debug.lower_terminate_to_discard,
+         .force_exact_glsl_fma = pdevice->instance->drirc.debug.force_exact_glsl_fma,
       },
 
       .store_dxbc_dxil_hashes = true,
@@ -897,7 +921,7 @@ anv_fixup_subgroup_size(struct anv_device *device, nir_shader *shader)
     */
    if (instance->drirc.debug.assume_full_subgroups &&
        info->uses_wide_subgroup_intrinsics &&
-       info->api_subgroup_size == BRW_SUBGROUP_SIZE &&
+       info->min_subgroup_size != info->max_subgroup_size &&
        local_size &&
        local_size % BRW_SUBGROUP_SIZE == 0) {
       info->max_subgroup_size = BRW_SUBGROUP_SIZE;

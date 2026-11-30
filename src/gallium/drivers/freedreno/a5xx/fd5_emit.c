@@ -175,6 +175,8 @@ setup_border_colors(struct fd_texture_stateobj *tex,
       struct pipe_sampler_state *sampler = tex->samplers[i];
       union pipe_color_union *bc;
 
+      memset(e, 0, sizeof(*e));
+
       if (!sampler)
          continue;
 
@@ -183,12 +185,6 @@ setup_border_colors(struct fd_texture_stateobj *tex,
       enum pipe_format format = sampler->border_color_format;
       const struct util_format_description *desc =
          util_format_description(format);
-
-      e->rgb565 = 0;
-      e->rgb5a1 = 0;
-      e->rgba4 = 0;
-      e->rgb10a2 = 0;
-      e->z24 = 0;
 
       for (j = 0; j < 4; j++) {
          int c = desc->swizzle[j];
@@ -274,11 +270,6 @@ setup_border_colors(struct fd_texture_stateobj *tex,
                e->z24 = f_u * 0xffffff;
          }
       }
-
-#if MESA_DEBUG
-      memset(&e->__pad0, 0, sizeof(e->__pad0));
-      memset(&e->__pad1, 0, sizeof(e->__pad1));
-#endif
    }
 }
 
@@ -754,12 +745,8 @@ fd5_emit_state(struct fd_context *ctx, struct fd_ringbuffer *ring,
       OUT_RING(ring, REG_A5XX_VPC_SO_BUF_CNTL);
       OUT_RING(ring, 0);
    } else if (emit->streamout_mask && !(dirty & FD_DIRTY_PROG)) {
-      /* reemit the program (if we haven't already) to re-enable streamout.  We
-       * really should switch to setting up program state at compile time so we
-       * can separate the SO state from the rest, and not recompute all the
-       * time.
-       */
-      fd5_program_emit(ctx, ring, emit);
+      /* re-enable streamout, if the program has not done it already */
+      fd5_program_emit_streamout(ring, emit);
    }
 
    if (dirty & FD_DIRTY_BLEND) {
@@ -822,14 +809,19 @@ fd5_emit_state(struct fd_context *ctx, struct fd_ringbuffer *ring,
       OUT_RING(ring, A5XX_RB_BLEND_ALPHA_F32(bcolor->color[3]));
    }
 
-   if (ctx->dirty_shader[MESA_SHADER_VERTEX] & FD_DIRTY_SHADER_TEX) {
+   /* The program's HLSQ_UPDATE_CNTL write discards state loaded before it
+    * that no draw has used yet, so reload it after the program.
+    */
+   bool reload = dirty & FD_DIRTY_PROG;
+
+   if (reload || (ctx->dirty_shader[MESA_SHADER_VERTEX] & FD_DIRTY_SHADER_TEX)) {
       needs_border |=
          emit_textures(ctx, ring, SB4_VS_TEX, &ctx->tex[MESA_SHADER_VERTEX]);
       OUT_PKT4(ring, REG_A5XX_TPL1_VS_TEX_COUNT, 1);
       OUT_RING(ring, ctx->tex[MESA_SHADER_VERTEX].num_textures);
    }
 
-   if (ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_TEX) {
+   if (reload || (ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_TEX)) {
       needs_border |=
          emit_textures(ctx, ring, SB4_FS_TEX, &ctx->tex[MESA_SHADER_FRAGMENT]);
    }
@@ -846,11 +838,11 @@ fd5_emit_state(struct fd_context *ctx, struct fd_ringbuffer *ring,
       emit_border_color(ctx, ring);
 
    if (!emit->binning_pass) {
-      if (ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_SSBO)
+      if (reload || (ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_SSBO))
          emit_ssbos(ctx, ring, SB4_SSBO, &ctx->shaderbuf[MESA_SHADER_FRAGMENT],
                   fp);
 
-      if (ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_IMAGE)
+      if (reload || (ctx->dirty_shader[MESA_SHADER_FRAGMENT] & FD_DIRTY_SHADER_IMAGE))
          fd5_emit_images(ctx, ring, MESA_SHADER_FRAGMENT, fp);
    }
 }

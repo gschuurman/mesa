@@ -627,7 +627,7 @@ build_texel_buffer_as_image_coords(nir_builder *b,
 {
    nir_def *base_offset = nullptr;
    nir_def *real_size = build_texel_buffer_size(b, desc, &base_offset);
-   nir_def *oob = nir_ige(b, offset, real_size);
+   nir_def *oob = nir_uge(b, offset, real_size);
 
    offset = nir_iadd(b, offset, base_offset);
 
@@ -1174,7 +1174,6 @@ gather_push_constants(nir_shader *shader, struct tu_shader *tu_shader)
             uint32_t range = nir_intrinsic_range(intrin);
             min = MIN2(min, base);
             max = MAX2(max, base + range);
-            break;
          }
       }
    }
@@ -1320,6 +1319,9 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
             continue;
          if (!(binding->shader_stages &
                mesa_to_vk_shader_stage(shader->info.stage)))
+            continue;
+
+         if (binding->size == 0)
             continue;
 
          /* If we don't know the size at compile time due to a variable
@@ -2148,10 +2150,11 @@ tu6_emit_cs_config(struct tu_cs *cs,
       ir3_const_state(v)->push_consts_type == IR3_PUSH_CONSTS_SHARED;
 
    with_crb (cs) {
-      tu6_emit_shared_consts_enable<CHIP>(crb, shared_consts_enable);
-
+      /* A6XX: SP_UPDATE_CNTL must happen before HLSQ_SHARED_CONSTS(), see tu6_emit_program_config */
       crb.add(SP_UPDATE_CNTL(CHIP, .cs_state = true, .cs_uav = true,
-                             .cs_shared_const = shared_consts_enable));
+                             .cs_shared_const = CHIP == A6XX));
+
+      tu6_emit_shared_consts_enable<CHIP>(crb, shared_consts_enable);
       tu6_emit_xs_config<CHIP>(crb, { .cs = v });
       tu6_emit_xs<CHIP>(crb, cs->device, MESA_SHADER_COMPUTE, v, pvtmem, binary_iova);
    }
@@ -3107,6 +3110,9 @@ tu_shader_init(struct tu_device *dev, const void *key_data, size_t key_size)
    shader->const_state.inline_uniforms_ubo.idx = -1;
    shader->const_state.bindless_base_addrs_ubo.idx = -1;
 
+   for (unsigned i = 0; i < MAX_SETS; i++)
+      shader->dynamic_descriptor_sizes[i] = -1;
+
    return shader;
 }
 
@@ -3337,10 +3343,13 @@ tu_lower_nir(struct tu_device *dev,
       nir_shader_gather_xfb_info(nir);
 
    {
-      /* Lower 64b push constants before lowering IO. */
+      /* Lower push constant and UBO access sizes before lowering IO, because
+       * tu_lower_io() turns push constants and inline uniform blocks into
+       * const file loads, which can only load whole 32-bit components.
+       */
       nir_lower_mem_access_bit_sizes_options options = {
          .callback = ir3_mem_access_size_align,
-         .modes = nir_var_mem_push_const,
+         .modes = nir_var_mem_push_const | nir_var_mem_ubo,
       };
 
       NIR_PASS(_, nir, nir_lower_mem_access_bit_sizes, &options);
@@ -3853,9 +3862,6 @@ tu_empty_fs_create(struct tu_device *dev, struct tu_shader **shader,
    (*shader)->fs.has_fdm = fragment_density_map;
    if (fragment_density_map && dev->physical_device->info->chip < 7)
       (*shader)->fs.lrz.status = TU_LRZ_FORCE_DISABLE_LRZ;
-
-   for (unsigned i = 0; i < MAX_SETS; i++)
-      (*shader)->dynamic_descriptor_sizes[i] = -1;
 
    struct ir3_shader *ir3_shader =
       ir3_shader_from_nir(dev->compiler, fs_b.shader, &options);

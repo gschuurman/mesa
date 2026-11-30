@@ -177,7 +177,20 @@ ir3_emit_user_consts(const struct ir3_shader_variant *v,
       if (cb->user_buffer) {
          uint8_t *p = (uint8_t *)cb->user_buffer;
          p += state->range[i].start;
-         emit_const_user(ring, v, state->range[i].offset / 4, size / 4, (uint32_t *)p);
+         uint32_t avail = cb->buffer_size > state->range[i].start ?
+                          cb->buffer_size - state->range[i].start : 0;
+
+         if (avail >= size) {
+            emit_const_user(ring, v, state->range[i].offset / 4, size / 4,
+                            (uint32_t *)p);
+         } else {
+            /* the range is aligned up past the end of an unpadded user buffer */
+            uint32_t *padded = (uint32_t *)calloc(1, size);
+            memcpy(padded, p, avail);
+            emit_const_user(ring, v, state->range[i].offset / 4, size / 4,
+                            padded);
+            free(padded);
+         }
       } else {
          emit_const_prsc(ring, v, state->range[i].offset / 4, offset, size / 4,
                          cb->buffer);
@@ -616,7 +629,7 @@ ir3_build_driver_params_cs(const struct ir3_shader_variant *v,
 static inline void
 ir3_emit_cs_driver_params(const struct ir3_shader_variant *v,
                           struct fd_ringbuffer *ring, struct fd_context *ctx,
-                          const struct pipe_grid_info *info)
+                          const struct pipe_grid_info *info, bool flush_writes)
    assert_dt
 {
    /* a3xx/a4xx can inject these directly */
@@ -655,6 +668,9 @@ ir3_emit_cs_driver_params(const struct ir3_shader_variant *v,
          ctx->screen->mem_to_mem(ring, buffer, buffer_offset, info->indirect,
                                  info->indirect_offset, 3);
 
+         if (flush_writes)
+            OUT_PKT7(ring, CP_WAIT_MEM_WRITES, 0);
+
          emit_const_prsc(ring, v, offset * 4, buffer_offset, size, buffer);
 
          pipe_resource_reference(&buffer, NULL);
@@ -674,5 +690,5 @@ ir3_emit_cs_consts(const struct ir3_shader_variant *v,
 
    emit_common_consts(v, ring, ctx, MESA_SHADER_COMPUTE);
 
-   ir3_emit_cs_driver_params(v, ring, ctx, info);
+   ir3_emit_cs_driver_params(v, ring, ctx, info, true);
 }

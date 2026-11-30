@@ -931,7 +931,8 @@ kgsl_syncobj_wait_any(struct tu_device* device, struct kgsl_syncobj **syncobjs, 
    struct u_vector poll_fds = { 0 };
    uint32_t lowest_timestamp = 0;
 
-   if (convert_ts_to_fd || num_fds > 0)
+   const bool use_poll = convert_ts_to_fd || num_fds > 0;
+   if (use_poll)
       u_vector_init(&poll_fds, 4, sizeof(struct pollfd));
 
    if (convert_ts_to_fd) {
@@ -965,7 +966,7 @@ kgsl_syncobj_wait_any(struct tu_device* device, struct kgsl_syncobj **syncobjs, 
       }
    }
 
-   if (u_vector_length(&poll_fds) == 0) {
+   if (!use_poll) {
       result = wait_timestamp_safe(device->fd, queue->msm_queue_id,
                                    lowest_timestamp, MIN2(abs_timeout_ns, INT64_MAX));
    } else {
@@ -1938,7 +1939,7 @@ tu_knl_kgsl_load(struct tu_instance *instance, int fd)
    /* kgsl unfortunately hardcodes some settings for certain GPUs and doesn't
     * expose them in the uAPI so hardcode them here to match.
     */
-   if (device->dev_id.gpu_id == 663 || device->dev_id.gpu_id == 680) {
+   if (device->dev_id.gpu_id == 635 || device->dev_id.gpu_id == 663 || device->dev_id.gpu_id == 680) {
       device->ubwc_config.macrotile_mode = FDL_MACROTILE_8_CHANNEL;
    }
    if (device->dev_id.gpu_id == 663) {

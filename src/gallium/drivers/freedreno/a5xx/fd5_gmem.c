@@ -347,6 +347,8 @@ emit_binning_pass(struct fd_batch *batch) assert_dt
 
    update_vsc_pipe(batch);
 
+   emit_msaa(ring, batch->framebuffer.samples);
+
    OUT_PKT4(ring, REG_A5XX_VPC_MODE_CNTL, 1);
    OUT_RING(ring, A5XX_VPC_MODE_CNTL_BINNING_PASS);
 
@@ -561,6 +563,8 @@ fd5_emit_tile_mem2gmem(struct fd_batch *batch, const struct fd_tile *tile)
    OUT_PKT4(ring, REG_A5XX_RB_CNTL, 1);
    OUT_RING(ring, A5XX_RB_CNTL_WIDTH(gmem->bin_w) |
                      A5XX_RB_CNTL_HEIGHT(gmem->bin_h) | A5XX_RB_CNTL_BYPASS);
+
+   emit_msaa(ring, pfb->samples);
 
    if (fd_gmem_needs_restore(batch, tile, FD_BUFFER_COLOR)) {
       unsigned i;
