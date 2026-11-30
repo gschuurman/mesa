@@ -347,7 +347,7 @@ panvk_lower_xfb_intrinsic(nir_builder *b, nir_intrinsic_instr *intr,
    b->cursor = nir_before_instr(&intr->instr);
 
    switch (intr->intrinsic) {
-   case nir_intrinsic_load_raw_vertex_id_pan:
+   case nir_intrinsic_load_raw_vertex_id:
       /* The slot, loaded once at the start, stays the hardware value. */
       if (&intr->def == ctx->slot)
          return false;
@@ -358,7 +358,7 @@ panvk_lower_xfb_intrinsic(nir_builder *b, nir_intrinsic_instr *intr,
       nir_def_replace(&intr->def, nir_iadd(b, ctx->vertex, ctx->raw_offset));
       return true;
 
-   case nir_intrinsic_load_raw_vertex_offset_pan:
+   case nir_intrinsic_load_raw_vertex_offset:
       /* From the params: patched with the draw's for indexed draws. */
       nir_def_replace(&intr->def, ctx->raw_offset);
       return true;
@@ -420,7 +420,7 @@ panvk_lower_xfb_variant(nir_shader *nir)
    struct panvk_xfb_lower_ctx ctx = {.xfb = xfb};
 
    nir_def *params = nir_load_xfb_address(&b, 64, .base = 0);
-   ctx.slot = nir_load_raw_vertex_id_pan(&b);
+   ctx.slot = nir_load_raw_vertex_id(&b);
    nir_def *instance = nir_load_instance_id(&b);
 
    nir_def *prim = xfb_param(&b, params, prim, 32);
@@ -1733,8 +1733,7 @@ panvk_compile_shader(struct panvk_device *dev,
          NIR_PASS(_, nir, nir_io_add_intrinsic_xfb_info);
 
          /* Attribute loads must use the vertex computed from the slot. */
-         NIR_PASS(_, nir, nir_shader_intrinsics_pass, panvk_lower_load_vs_input,
-                  nir_metadata_control_flow, NULL);
+         NIR_PASS(_, nir, pan_nir_lower_vs_inputs);
          NIR_PASS(_, nir, panvk_lower_xfb_variant);
 
          for (unsigned i = 0; i < PANVK_XFB_MAX_BUFFERS; i++) {
@@ -1744,14 +1743,11 @@ panvk_compile_shader(struct panvk_device *dev,
 
          struct pan_compile_inputs xfb_inputs = inputs;
          xfb_inputs.no_idvs = true;
-         xfb_inputs.trust_varying_flat_highp_types = true;
 
          /* No varyings left: the outputs are stored to the XFB buffers. */
          struct pan_varying_layout xfb_varying_layout;
-         pan_varying_collect_formats(&xfb_varying_layout, nir,
-                                     xfb_inputs.gpu_id, true, true);
-         pan_build_varying_layout_compact(&xfb_varying_layout, nir,
-                                          xfb_inputs.gpu_id);
+         pan_varying_collect_formats(&xfb_varying_layout, nir, PAN_ARCH);
+         pan_build_varying_layout_compact(&xfb_varying_layout, nir, PAN_ARCH);
          xfb_inputs.varying_layout = &xfb_varying_layout;
 
          variant->own_bin = true;
